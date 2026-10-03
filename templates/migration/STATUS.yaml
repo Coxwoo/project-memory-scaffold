@@ -1,0 +1,45 @@
+# migration/STATUS.yaml
+#
+# legacy source 별 migration 진행 상태를 추적한다. source 하나당 entry 하나.
+# id 는 incoming/<id>/ 폴더명, MANIFEST.yaml 의 source.id 와 같아야 한다.
+#
+# status 값:
+#   unreviewed : incoming/ 에 반입됨. inventory·검토 전
+#   reviewing  : memory-curator 가 inventory·분류·중복·conflict 탐지 중, 또는 후보에 대한 Main Agent 판단 대기
+#   promoting  : Main Agent 판단 완료. 채택된 항목을 memory/ 또는 개발 폴더로 옮기는 중
+#   migrated   : 승격 완료, 완료 기준 충족. 원본은 archive/ 로 이동
+#   rejected   : 채택할 내용 없음. 원본은 archive/ 로 이동
+#
+# 완료 기준: 이전 Agent/Session 을 다시 열지 않아도 현재 repository 와 memory 만으로 진행 가능한 상태.
+# 갱신 주체: memory-curator. 상태 전이의 근거가 되는 판단은 Main Agent.
+#
+# 판단 결과를 담는 key 3 개:
+#   pending_decisions   : 아직 판단하지 않은 항목
+#   partially_resolved  : 일부만 해소되어 닫을 수 없는 항목. 해소된 부분 (resolved_part), 남은 부분 (remaining_part),
+#                         닫기 위한 조건 (closing_condition) 을 함께 적는다.
+#                         resolved_decisions 에 넣으면 닫힌 것으로 오독되고,
+#                         pending_decisions 에만 두면 이미 확인된 부분이 사라지기 때문에 분리한다.
+#   resolved_decisions  : 완전히 닫힌 항목 (decision, resolved, decided_by, outcome)
+#
+# source entry 형식:
+#   - id: <source-id>
+#     origin: '<출처 — 이전 session·폴더·agent>'
+#     received: YYYY-MM-DD
+#     status: unreviewed
+#     location: incoming          # incoming | archive
+#     manifest: migration/incoming/<source-id>/MANIFEST.yaml
+#     conflicts: []               # [CONF-NNN, ...]
+#     promoted_to: []             # "<승격 위치> <- <원본 상대 경로>" 또는 "(참조만) <원본 경로> -> <인용한 곳>"
+#     notes: >
+#       <반입 경위, 옮긴 경로, 주의할 점. legacy 의 주장은 unverified 로 적는다>
+
+sources: []
+
+# Main Agent 판단 대기 항목
+open_conflicts: []
+pending_decisions: []
+partially_resolved: []
+resolved_decisions: []
+
+last_updated: {{DATE}}
+updated_by: main-agent   # main-agent | memory-curator

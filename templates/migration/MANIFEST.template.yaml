@@ -1,0 +1,58 @@
+# migration/MANIFEST.template.yaml
+#
+# 사용법: 이 파일을 migration/incoming/<source-id>/MANIFEST.yaml 로 복사한다.
+# legacy source 하나에 대한 inventory·분류·검토 결과를 담는다.
+# memory-curator 가 작성·갱신한다. 단, candidates.*.adopt 와 결정 이유는 Main Agent 의 판단을 그대로 옮긴다.
+# source 폴더 안의 원본 파일은 수정하지 않는다. 추가하는 파일은 이 MANIFEST.yaml 하나뿐이다.
+# source 가 자체 MANIFEST.yaml 을 가져왔으면 그것은 원본이다 — 덮어쓰지 않고 검토 결과는 STATUS.yaml 에 적는다 (README "Practices").
+# 확인되지 않은 내용은 unverified / unknown 으로 표시한다.
+
+source:
+  id: <source-id>                      # 폴더명, STATUS.yaml 의 id 와 동일
+  origin: <출처. 이전 session 이름, 다른 프로젝트 경로, agent 이름 등>
+  original_location: <원본이 있던 경로 또는 unknown>
+  received: YYYY-MM-DD
+  brought_in_by: main-agent            # main-agent | user
+  description: <이 자료가 무엇인지 한 줄>
+  reliability: unverified              # unverified | partially-verified | verified. 검증 전에는 unverified 유지
+
+status: unreviewed                     # STATUS.yaml 의 status 와 동일하게 유지
+
+# 1. inventory — 원본 파일 목록과 각각이 무엇인지
+inventory: []
+#   - path: <source 폴더 기준 상대 경로>
+#     type: code                       # code | doc | note | log | config | data | other
+#     summary: <한 줄>
+#     relevance: unknown               # high | medium | low | unknown. 현재 프로젝트와의 관련성
+#     sha256: <선택. 반입 때 잰 값 — git 이 추적하지 않던 원본이면 적어 둔다>
+
+# 2. candidates — 현재 프로젝트로 승격할 후보. curator 가 제안하고 Main Agent 가 adopt 를 결정한다.
+candidates:
+  state: []        # memory/STATE.yaml 에 반영할 후보. 예: next_actions, open_issues
+  decisions: []    # memory/decisions/ 후보. 과거에 내려진 것으로 보이는 중요한 결정
+  knowledge: []    # memory/knowledge/ 후보. 재사용 가능한 기술 지식
+  files: []        # 실제 작업 파일로 가져올 후보. 코드, script, 설정 파일 등
+# 후보 항목 형식 (네 목록 공통):
+#   - item: <내용 요약>
+#     evidence: <근거가 되는 원본 경로와 위치>
+#     confidence: medium               # high | medium | low. 원본이 얼마나 명확한가
+#     proposed_target: <승격 위치. 예: memory/knowledge/build-environment.md, src/importer/>
+#     adopt: pending                   # pending | yes | no | partial. Main Agent 만 변경
+#     decided_by: ""
+#     note: ""                         # Main Agent 의 결정 이유, partial 일 때 범위 등
+
+# 3. duplicates — 현재 memory/ 또는 다른 legacy source 와 중복되는 내용
+duplicates: []
+#   - item: <내용>
+#     duplicate_of: <memory/... 경로 또는 <other-source-id>/<path>>
+#     note: <동일 / 일부 상이 등. 내용이 다르면 conflict 로 올린다>
+
+# 4. conflicts — 발견된 충돌. 상세는 migration/conflicts/CONF-NNN-*.md
+conflicts: []      # 예: [CONF-001]
+
+# 5. outcome — migration 완료 시 기록
+outcome:
+  promoted_to: []      # 실제 승격된 위치 목록
+  rejected: []         # 채택하지 않은 항목. 이유는 Main Agent 가 제공한 경우에만 기록
+  completed: null      # YYYY-MM-DD
+  archived_to: null    # migration/archive/<source-id>/

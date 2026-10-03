@@ -1,0 +1,20 @@
+# memory/STATE.yaml — 현재 상태만 (80 줄·6,500 자 이하, {{PYTHON_CMD}} scripts/check_memory_size.py).
+# 이력은 git 과 {{RESULTS_DOC}}, 결정은 decisions/, 규칙·함정·파라미터는 knowledge/·DEC 에 둔다.
+# 미결은 한 줄씩 "무엇 — 상세 위치". 닫히면 지운다. 불확실하면 unverified / unknown 으로 적는다.
+# 지금 상태를 담는 key 는 더해도 된다 (예: environment — 장비·서버·배포를 마지막으로 확인한 상태와 시각). 이력은 두지 않는다.
+
+project:
+  phase: bootstrap   # 단계 이름 — 계획서가 생기면 단계 정의 위치를 주석으로 적는다
+  done: ""           # 끝난 단계 요약 한 줄과 결과 위치
+
+current_work:
+  active_task: "{{ACTIVE_TASK}}"
+  next_actions:
+{{NEXT_ACTIONS}}
+  pending_user_answers: []
+  blocked: []
+
+open_issues: []   # 진짜 미결만. 한 줄씩 "[분류] 무엇 — 상세 위치"
+
+last_updated: {{DATE}}
+updated_by: main-agent   # main-agent | memory-curator
