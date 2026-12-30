@@ -1,7 +1,7 @@
 # HANDOFF
 
 > session 교체용 인수인계서이자 시작 진입점. 120 줄·9,000 자 이하 (`{{PYTHON_CMD}} scripts/check_memory_size.py`).
-> 상태·할 일·미결은 `memory/STATE.yaml` 에 있다 — 여기서 반복하지 않는다. 지난 일은 git 과 `{{RESULTS_DOC}}`.
+> 상태·할 일·미결은 `memory/STATE.yaml`, session 마다 하는 일은 `memory/buffer/` 에 있다 — 여기서 반복하지 않는다. 지난 일은 git 과 `{{RESULTS_DOC}}`.
 
 - Last updated: {{DATE}} — {{LAST_UPDATED_NOTE}}
 - Updated by: main-agent
@@ -9,9 +9,10 @@
 ## Start Procedure
 
 1. 이 파일을 읽는다.
-2. `memory/STATE.yaml` 을 읽는다. 시작 때 읽는 것은 여기까지다.
-3. 일을 시작할 때 아래 "Where to Read" 에서 그 일의 문서만 읽는다.
-4. `git status`, `git log -3` 으로 이 파일·STATE 가 repo 와 맞는지 본다. 다르면 구현을 믿고 memory 를 고친다.
+2. `memory/STATE.yaml` 을 읽는다.
+3. `memory/buffer/` 에 쪽지가 있으면 본다 — 하다 만 일이거나 다른 session 이 하는 일이다. 시작 때 읽는 것은 여기까지다.
+4. 일을 시작할 때 `memory/INDEX.md` 에서 그 일의 문서만 골라 읽는다. memory 밖의 문서는 아래 "Where to Read".
+5. `git status`, `git log -3` 으로 이 파일·STATE 가 repo 와 맞는지 본다. 다르면 구현을 믿고, 고칠 것을 쪽지에 적는다.
 
 ## First Things
 
@@ -27,13 +28,13 @@
 
 ## Where to Read
 
+memory 문서는 `memory/INDEX.md` 에서 찾는다. 여기에는 memory 밖의 문서와, 콕 집어 볼 절만 적는다.
+
 | 작업 | 읽을 곳 |
 |---|---|
 {{WHERE_TO_READ_ROWS}}
 | legacy 자료 | `migration/README.md`, `migration/STATUS.yaml` |
-| 결정 | `memory/decisions/` (파일명이 주제) |
-| 지식 전체 목록 | `memory/knowledge/README.md` |
-| memory 갱신 | CLAUDE.md "Memory"·"Checkpoints", `.claude/agents/memory-curator.md`, `scripts/check_memory_size.py` |
+| memory 저장 | CLAUDE.md "Saves", `memory/buffer/TEMPLATE.md`, `.claude/agents/memory-curator.md` |
 
 ## Recent Decisions
 

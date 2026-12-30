@@ -13,7 +13,7 @@
 5. Size Caps
 6. One Place per Fact
 7. Delete Finished Work
-8. Checkpoints and the Curator Contract
+8. Saves and the Buffer Contract
 9. Recording Rules
 10. Decision Records
 11. Knowledge Documents
@@ -24,6 +24,7 @@
 16. Version Marker and Update Mode
 17. User Preferences
 18. Customizing
+19. Several Sessions at Once
 
 ## 1. What This Is — and What It Is Not
 
@@ -44,8 +45,8 @@ Claude Code 의 session context 는 session 이 끝나면 사라진다. 이 구�
 |---|---|
 | 계획서 (범위·단계·완료 기준) | Main Agent 가 사용자와 정한 뒤 |
 | 단계별 결과 문서 | Main Agent, 첫 결과가 나올 때 |
-| `decisions/` 의 DEC | curator, 결정이 내려진 checkpoint 때 |
-| `knowledge/` 문서 | curator, 다시 쓸 사실이 생긴 checkpoint 때 |
+| `decisions/` 의 DEC | curator, 결정이 담긴 쪽지를 deep save 할 때 |
+| `knowledge/` 문서 | curator, 다시 쓸 사실이 담긴 쪽지를 deep save 할 때 |
 | 안전 규칙 | Main Agent 가 사용자와 정할 때마다 한 줄씩 |
 | 도메인 폴더와 그 규칙 | Main Agent, 폴더를 만들 때 |
 
@@ -55,15 +56,20 @@ Claude Code 의 session context 는 session 이 끝나면 사라진다. 이 구�
 
 | 경로 | 무엇 | 쓰는 이 | 읽는 때 |
 |---|---|---|---|
-| `CLAUDE.md` | 지속 규칙만 — 원칙, 안전 규칙, 시작 절차, 역할, memory 구조, checkpoint, migration, 폴더, 문서 언어 | Main Agent (사용자 승인) | 매 session 자동 |
-| `memory/HANDOFF.md` | 인수인계서이자 시작 진입점 — 먼저 할 것, 지금, 다음 작업, 작업별로 읽을 곳, 최근 결정, git | curator | 매 session 시작 |
+| `CLAUDE.md` | 지속 규칙만 — 원칙, 안전 규칙, 시작 절차, 역할, memory 구조, 저장, migration, 폴더, 문서 언어 | Main Agent (사용자 승인) | 매 session 자동 |
+| `memory/HANDOFF.md` | 인수인계서이자 시작 진입점 — 먼저 할 것, 지금, 다음 작업, 최근 결정, git | curator | 매 session 시작 |
 | `memory/STATE.yaml` | 현재 상태만 — 단계, 할 일, 사용자 답 대기, 막힌 것, 진짜 미결 | curator | 매 session 시작 |
-| `memory/decisions/` | DEC record — 결정과 이유 | curator (Main Agent 가 넘긴 결정) | 그 작업 때 |
+| `memory/INDEX.md` | 목차 — 문서마다 "이럴 때 읽는다" 와 상태 (`최신`·`stale`) | curator | 문서를 고를 때 |
+| `memory/buffer/` | session 마다 쓰는 쪽지 | 그 session | session 시작 (남은 것이 있으면) |
+| `memory/saved/` | 저장한 쪽지의 원문. 아직 본문에 합치지 않은 새 내용 | curator (옮기기만) | stale 문서를 읽을 때 함께 |
+| `memory/archive/` | 고쳐 쓰기 전의 원문 | curator | 평소에는 읽지 않는다 |
+| `memory/decisions/` | DEC record — 결정과 이유 | curator (쪽지에 적힌 결정) | 그 작업 때 |
 | `memory/knowledge/` | 장기 지식, 주제별 규칙·함정 | curator | 그 작업 때 |
 | `.claude/agents/memory-curator.md` | 기록 담당 sub-agent 정의 | Main Agent (사용자 승인) | curator 를 부를 때 |
 | `docs/` | 사람이 읽는 문서 — 계획서, 단계별 결과, 사양 | Main Agent | 그 작업 때 |
 | `migration/` | legacy 인수 구역 | 반입은 Main Agent·사용자, 검토는 curator | legacy 를 다룰 때 |
-| `scripts/check_memory_size.py` | 시작 때 읽는 파일의 상한 검사 | — | checkpoint 끝 |
+| `scripts/check_memory_size.py` | 상한, 쪽지, 목차, DEC 번호, deep save 할 때를 검사 | — | 저장한 뒤 |
+| `scripts/memory_lock.py` | 저장을 한 번에 하나로 만드는 잠금 | — | 공용 기억에 쓸 때 |
 | `work/` | scratch, 다시 만들 수 있는 생성물 | 누구나 | — |
 
 - **CLAUDE.md 에는 규칙만**: CLAUDE.md 는 매 session 자동으로 읽힌다. 거기 둔 것은 매 session 토큰을 쓴다. 상태는 매일 바뀌므로 STATE·HANDOFF 에 둔다. 원본은 처음부터 이렇게 나눴다.
@@ -74,40 +80,43 @@ Claude Code 의 session context 는 session 이 끝나면 사라진다. 이 구�
 
 ## 3. Session Start
 
-시작 때 읽는 것은 `memory/HANDOFF.md` 와 `memory/STATE.yaml` 둘뿐이다 (CLAUDE.md 는 자동으로 읽힌다).
+시작 때 읽는 것은 `memory/HANDOFF.md`, `memory/STATE.yaml`, 그리고 `memory/buffer/` 에 남은 쪽지뿐이다 (CLAUDE.md 는 자동으로 읽힌다).
 
-1. HANDOFF — 먼저 할 것, 지금, 다음 작업, 작업별로 읽을 곳.
+1. HANDOFF — 먼저 할 것, 지금, 다음 작업.
 2. STATE — 단계, 할 일, 사용자 답 대기, 미결.
-3. 다른 문서는 HANDOFF "Where to Read" 가 가리키는 것만, 그 작업을 할 때.
-4. `git status`·`git log -3` 으로 memory 가 repo 와 맞는지 본다. 다르면 구현을 믿고 memory 를 고친다.
+3. `memory/buffer/` 에 남은 쪽지 — 하다 만 일이거나 다른 session 이 하는 일이다.
+4. 다른 문서는 INDEX 에서 고른 것만, 그 작업을 할 때.
+5. `git status`·`git log -3` 으로 memory 가 repo 와 맞는지 본다. 다르면 구현을 믿고, 고칠 것을 쪽지에 적는다.
 
 왜:
 
-- **둘만 읽는다**: 원본의 옛 절차는 CLAUDE.md + STATE + HANDOFF + 계획서를 읽었고, 1,083 줄·약 68k 토큰이었다. 일을 시작하기도 전에 context 의 큰 몫을 썼다. 2026-10-01 에 지금 절차로 바꿔 204 줄·약 7.6k 토큰이 되었다.
+- **적게 읽는다**: 원본의 옛 절차는 CLAUDE.md + STATE + HANDOFF + 계획서를 읽었고, 1,083 줄·약 68k 토큰이었다. 일을 시작하기도 전에 context 의 큰 몫을 썼다. 2026-10-01 에 지금 절차로 바꿔 204 줄·약 7.6k 토큰이 되었다.
 - **HANDOFF 가 먼저**: HANDOFF 는 길잡이다. 안전에 관한 주의와 진행 중인 위험 상태를 맨 앞 ("First Things") 에 둔다. STATE 는 목록이다.
-- **필요한 문서만, 필요할 때**: "Where to Read" 표가 작업마다 읽을 문서를 가리킨다. 모든 문서를 미리 읽지 않는다.
-- **git 과 대조**: memory 는 checkpoint 때만 갱신되므로 repo 보다 늦을 수 있고, session 이 커밋 없이 끝나기도 한다. 원본 HANDOFF 에는 "커밋하지 않았다 — 다음 session 시작 때 묻는다" 가 남은 날이 있었다.
+- **쪽지를 본다** (v2): 다른 session 이 고치는 파일을 알아야 겹치지 않는다. git 에 모르는 변경이 보일 때 "memory 가 낡았다" 고 오해하지 않는 데에도 필요하다.
+- **목차에서 고른다** (v2): 모든 문서를 미리 읽지 않는다. `stale` 문서는 가리키는 쪽지와 함께 읽는다 — 새 내용이 쪽지에 있다.
+- **git 과 대조**: memory 는 저장할 때만 바뀌므로 repo 보다 늦을 수 있고, session 이 커밋 없이 끝나기도 한다. 원본 HANDOFF 에는 "커밋하지 않았다 — 다음 session 시작 때 묻는다" 가 남은 날이 있었다.
 
 ## 4. Roles
 
 | 역할 | 담당 |
 |---|---|
-| 분석, 계획, 구현, 디버깅, 기술적 판단과 결정 | Main Agent |
-| 상태 정리, 결정 기록, 지식 정리, HANDOFF 작성, memory-구현 불일치 확인 | memory-curator |
+| 분석, 계획, 구현, 디버깅, 기술적 판단과 결정, 자기 쪽지 (buffer) 쓰기 | Main Agent |
+| 공용 기억에 쓰기 (fast save·deep save), memory-구현 불일치 확인, legacy 검토 | memory-curator |
 
 왜:
 
 - **판단과 기록을 나눈다**: 기록하는 쪽이 판단까지 하면 기록하면서 결정이 바뀐다. curator 는 기술 결정을 하지 않고, 결정이 필요하면 보고서로 Main Agent 에게 넘긴다. conflict 도 curator 는 사실과 근거만 적는다.
-- **curator 는 대화를 보지 못한다**: sub-agent 는 자기 context 에서 시작한다. 그래서 Main Agent 가 무슨 일이 있었는지 명시적으로 넘겨야 하고 (§8), curator 는 넘겨받지 않은 이유를 지어내지 않는다.
+- **curator 는 대화를 보지 못한다**: sub-agent 는 자기 context 에서 시작한다. 그래서 무슨 일이 있었는지는 쪽지에 있어야 하고 (§8), curator 는 쪽지에 없는 이유를 지어내지 않는다.
+- **공용 기억에는 curator 만 쓴다** (v2): session 이 여럿이면 저마다 STATE 를 고치다 꼬인다. 쓰는 이를 하나로 좁히고, 잠금으로 한 번에 하나만 들어가게 했다 (§19).
 - **Main Agent 의 context 를 아낀다**: memory 문서 여럿을 읽고 고치는 일을 sub-agent 의 context 에서 한다.
-- **쓰는 곳을 좁힌다**: curator 는 `memory/` 와 `migration/` 의 `STATUS.yaml`·`MANIFEST.yaml`·`conflicts/` 만 쓴다. CLAUDE.md·코드·docs 는 Main Agent 가 쓴다. curator 의 Bash 는 읽기 전용 확인과 검사 스크립트만.
+- **쓰는 곳을 좁힌다**: curator 는 `memory/` (맡지 않은 쪽지는 빼고) 와 `migration/` 의 `STATUS.yaml`·`MANIFEST.yaml`·`conflicts/` 만 쓴다. CLAUDE.md·코드·docs 는 Main Agent 가 쓴다. curator 의 Bash 는 읽기 전용 확인, 두 스크립트, `memory/` 안에서 옮기고 고치는 데만 쓴다.
 - **model·effort 는 선택**: 지정하지 않으면 session 설정을 따른다. 원본은 curator 의 model 과 effort (`xhigh`) 를 고정했다 — 이 skill 을 만들며 읽은 기록에서는 그 이유를 찾지 못했다. 고정하려면 frontmatter 의 주석 두 줄을 푼다. Claude Code 는 `model` (`sonnet`·`opus`·`haiku`·`inherit`·전체 model ID) 과 `effort` (`low`~`max`) 를 지원한다.
 
 ## 5. Size Caps
 
 | 파일 | 줄 | 글자 |
 |---|---|---|
-| `CLAUDE.md` | 110 | 5,000 |
+| `CLAUDE.md` | 130 | 6,000 |
 | `memory/HANDOFF.md` | 120 | 9,000 |
 | `memory/STATE.yaml` | 80 | 6,500 |
 
@@ -118,11 +127,12 @@ Claude Code 의 session context 는 session 이 끝나면 사라진다. 이 구�
 규칙:
 
 - 상한은 CLAUDE.md 에도 적혀 있다 — 머리 줄 (CLAUDE.md 자신), "Memory" 표 (STATE·HANDOFF). 규칙을 더하는 Main Agent 가 스크립트를 돌리기 전에도 알 수 있게 한다.
-- checkpoint 끝에 `check_memory_size.py` 로 확인한다. `RESULT: OK`, `OVER` (상한 넘음), `FAIL` (파일 없음).
-- 넘으면 줄이지 말고 정본으로 옮긴다 (§6). 옮길 곳이 없으면 줄이지 말고 보고한다 — 요약하다 사실을 잃지 않으려는 것이다.
-- 검사는 매 session 반드시 읽는 세 파일만 한다. 다른 문서는 필요할 때만 읽으므로 크기보다 "한 문서 한 주제" 가 중요하다.
+- fast save 가 끝날 때마다 `check_memory_size.py` 로 확인한다. 결과는 `OK`, `DEEP SAVE DUE` (§8), `OVER` (CLAUDE.md 가 상한을 넘음), `FAIL` (목차에 없는 문서, 겹친 번호처럼 고쳐야 할 것).
+- **HANDOFF·STATE 는 조금 넘어도 된다** (v2): 두 파일이 상한에 꽉 차면 한 줄 더할 때마다 다른 줄을 깎게 된다. 시험에서 정리 시간의 4분의 1이 여기에 들었다. 그래서 fast save 는 다듬지 않고, 상한의 1.2 배를 넘으면 deep save 가 10 % 여유를 두고 줄인다.
+- 줄일 때는 정본으로 옮긴다 (§6). 옮길 곳이 없으면 줄이지 말고 보고한다 — 요약하다 사실을 잃지 않으려는 것이다.
+- **결정·지식 문서에는 8,000 자 알람을 둔다** (v2): v1 은 "필요할 때만 읽으므로 크기보다 한 문서 한 주제가 중요하다" 고 보고 상한을 두지 않았다. 석 달 뒤 프로젝트 10 개를 재니 문서 143 개 가운데 52 개가 8,000 자를 넘었고, 이들이 전체 토큰의 75 % 였다. 가장 큰 문서는 약 45k 토큰으로 시작할 때 읽는 양의 서너 배였다. 상한이 있는 파일에서 밀려난 내용이 상한 없는 곳에 쌓인 것이다. 다만 알람일 뿐이다 — 넘으면 나눌지 보고, 같이 읽히는 내용이면 그대로 둔다.
 - Claude Code 는 CLAUDE.md 의 block HTML 주석을 context 에 넣지 않는다 (Claude Code 문서). 그래도 검사 스크립트는 파일 글자를 그대로 센다 — 템플릿의 예시 주석은 채운 뒤 지운다. 마지막 줄의 판 표식 주석만 남는다.
-- 참고: 2026-10-03 원본은 CLAUDE.md 103/110 줄·4,779/5,000 자, HANDOFF 104/120 줄·8,821/9,000 자, STATE 53/80 줄·5,659/6,500 자였다. 상한 안이지만 CLAUDE.md·HANDOFF 는 거의 찼다. 이 skill 의 CLAUDE.md 뼈대는 채우면 약 90 줄·3,400 자라서, 안전 규칙과 폴더 행에 약 20 줄·1,600 자가 남는다. 안전 규칙이 많은 프로젝트면 CLAUDE.md 상한을 올리는 것을 검토한다 (§18). Claude Code 문서는 CLAUDE.md 를 200 줄 안쪽으로 권한다 — 110 줄은 그보다 엄격하다.
+- 참고: 2026-10-03 원본은 CLAUDE.md 103/110 줄·4,779/5,000 자, HANDOFF 104/120 줄·8,821/9,000 자, STATE 53/80 줄·5,659/6,500 자였다. 상한 안이지만 CLAUDE.md·HANDOFF 는 거의 찼다. v2 에서 저장 규칙이 늘어 CLAUDE.md 상한을 110 줄·5,000 자에서 130 줄·6,000 자로 올렸다. 뼈대를 채우면 약 90 줄·4,150 자라서, 안전 규칙과 폴더 행에 약 40 줄·1,850 자가 남는다. Claude Code 문서는 CLAUDE.md 를 200 줄 안쪽으로 권한다 — 130 줄은 그보다 엄격하다.
 
 ## 6. One Place per Fact
 
@@ -135,6 +145,8 @@ Claude Code 의 session context 는 session 이 끝나면 사라진다. 이 구�
 | 파라미터 | DEC·knowledge |
 | 단계별 결과 | 결과 문서 (Main Agent) |
 | 지금 상태·할 일·미결 | `memory/STATE.yaml` — 한 줄과 상세 위치 |
+| 아직 합치지 않은 새 내용 | `memory/saved/` 의 쪽지 (INDEX 가 가리킨다) |
+| 문서 목록 | `memory/INDEX.md` |
 | 이어가는 순서와 길잡이 | `memory/HANDOFF.md` |
 | 운영 규칙 | `CLAUDE.md`, `migration/README.md` |
 | 이력 | git |
@@ -152,28 +164,33 @@ Claude Code 의 session context 는 session 이 끝나면 사라진다. 이 구�
 
 왜: 원본의 첫 STATE 형식은 `status.completed` 목록에 끝난 일을 쌓았고, curator 규칙도 "끝난 작업은 `completed` 로" 였다. 그 목록과 이력이 쌓여 STATE 가 322 줄이 되었다. 2026-10-01 에 "지운다" 로 바꿨다. 시작 때 읽는 파일은 "지금" 만 담아야 짧게 유지된다.
 
-## 8. Checkpoints and the Curator Contract
+## 8. Saves and the Buffer Contract
 
-사소한 변경마다 기록하지 않는다. 다음 때 curator 를 부른다: 중요한 설계 결정, phase 전환, 중요 기능 완료, 중요한 실패 원인·해결 발견, 여러 작업 뒤 상태 정리, session 종료·Main Agent 교체 전 (HANDOFF 갱신 필수).
+v1 은 checkpoint 마다 curator 를 불러 STATE·HANDOFF·DEC·knowledge 를 한 번에 고쳤다. 이 scaffold 로 일한 프로젝트들에서 그렇게 한 정리 184 번을 재니 모두 약 24 시간이었다. 한 번에 보통 4–12 분이고, 55 % 가 읽고 대조하는 시간이었다. 그동안 사람은 기다렸다. v2 는 이것을 둘로 나눴다.
 
-Main Agent 가 넘길 것 — 이 틀로 부르면 빠뜨리지 않는다:
-
-```text
-checkpoint: <무슨 일 — 한 줄>
-- 결정: <무엇> / 이유: <이유 | 전달받지 않음> / 결정한 이: <user | main-agent> (사용자 원문: "…")
-- 완료·변경: <무엇이 끝났나, 정본 위치>
-- 발견한 사실: <사실> (verified | unverified, 근거)
-- 실패한 접근: <무엇을 해 봤고 왜 안 됐나>
-- 지울 것: <끝난 일, 닫힌 미결>
-```
+| | fast save | deep save |
+|---|---|---|
+| 하는 일 | 쪽지를 원문 그대로 보관하고 목차·STATE·HANDOFF 만 맞춘다 | stale 문서를 구현과 대조하고, 쌓인 쪽지를 합쳐 고쳐 쓴다 |
+| 기다리나 | 기다린다 | 뒤에서 돈다 |
+| 때 | 쪽지의 "끝나는 기준" 을 채웠을 때, 다른 session 이 그 결과를 쓸 때 | 한 문서에 쪽지가 3 장 쌓였을 때 그 문서만, `phase` 를 바꿀 때 쪽지가 달린 stale 모두, STATE·HANDOFF 가 상한의 1.2 배를 넘었을 때 그 파일 |
 
 왜:
 
-- **이유를 지어내지 않는다**: curator 는 대화를 보지 못한다. 넘겨받지 않은 이유를 쓰면 그것은 추측이고, 파일에 적히는 순간 다음 Agent 에게는 사실이 된다. 이유가 없으면 `Reason: not provided — Main Agent 확인 필요` 로 남기고 보고한다. 원본에서: 사용자가 "… 로 통일하기로 합의한 부분이다. 기억해두어라" 라고만 한 결정이 있었다. 기록은 사용자 원문과 함께 "(누구와의 합의인지, 기술적 이유는 전달되지 않았다)" 로 남았다. 이유가 비어 있다는 것도 정보다 — 나중에 그 결정을 다시 볼 때 무엇을 물어야 하는지 알려 준다.
-- **실패한 접근**: 다음 session 이 같은 막다른 길을 다시 걷지 않게 한다.
-- **바뀐 것만 고친다**: 관련 없는 절을 다시 쓰면 검증된 수치와 인용이 바뀌거나 빠질 수 있고, diff 를 검토하기 어렵다.
-- **관련 문서만 읽는다**: curator 는 STATE·HANDOFF 와 이번 갱신에 관련된 DEC·knowledge 만 읽는다. 원본은 처음에 "관련된 decisions·knowledge" 를 읽게 했다가, 2026-10-01 정리 때 "관련 없는 문서는 다시 읽지 않는다" 로 좁혔다.
-- **검사**: checkpoint 끝에 상한을 확인한다 (§5).
+- **쪽지를 옮겨 적지 않는다**: 처음 만든 fast save 는 쪽지의 내용을 DEC·knowledge 에 덧붙였다. 10 분이 걸려 v1 (12.5 분) 과 별로 다르지 않았다. 이미 정리된 글을 다시 쓰고 있었던 것이다. 원문을 보관하고 위치만 적게 하자 6.3 분이 됐다. 옮겨 적다가 틀릴 일도 없다.
+- **안 한 일을 표시한다**: 가볍게 저장하면 옛 문서가 낡은 채 남는다. 그래서 목차에 `stale` 을 붙이고 새 내용이 있는 쪽지를 가리킨다. 시험에서 처음 보는 agent 가 deep save 전의 memory 만 읽고 22 문제를 모두 맞혔고, "표시가 없었으면 네 문제를 틀렸을 것" 이라고 했다.
+- **`stale` 은 내용에만 쓴다**: 길어진 파일에도 붙였더니 "낡았다" 는 뜻과 섞여 읽는 이가 헷갈렸다. 크기는 스크립트가 센다.
+- **deep save 는 드물게**: 품질은 좋지만 비싸다. 24,500 자 문서 하나에 17 분·약 52 만 토큰이 들었다. 표시가 있으면 급하지 않으므로, 한 문서에 쪽지가 3 장 쌓일 때까지 기다린다. 처음에는 "stale 5 개" 로 하려 했지만, 저장 한 번에 10 개가 붙어 매번 돌게 되는 것을 보고 바꿨다. 3 은 어림값이다 (`NOTES_PER_DOC`).
+- **덧붙이기만 하지 않는다**: v1 의 Addendum 은 문서를 끝없이 키웠다 (§10). deep save 는 맨 위의 결론을 고쳐 쓴다. 시험에서 같은 문서가 v1 방식으로는 24,500 자에서 27,700 자로 늘었고, deep save 뒤에는 15,100 자와 따로 읽히는 5,800 자로 나뉘었다. 구현과 달라진 옛 문장도 이때 찾았다.
+
+쪽지 (`memory/buffer/TEMPLATE.md`) 가 curator 와의 계약이다.
+
+- **이유를 지어내지 않는다**: curator 는 대화를 보지 못한다. 쪽지에 없는 이유를 쓰면 그것은 추측이고, 파일에 적히는 순간 다음 Agent 에게는 사실이 된다. 이유가 없으면 `Reason: not provided — Main Agent 확인 필요` 로 남기고 보고한다. 원본에서: 사용자가 "… 로 통일하기로 합의한 부분이다. 기억해두어라" 라고만 한 결정이 있었다. 기록은 사용자 원문과 함께 "(누구와의 합의인지, 기술적 이유는 전달되지 않았다)" 로 남았다. 이유가 비어 있다는 것도 정보다 — 나중에 그 결정을 다시 볼 때 무엇을 물어야 하는지 알려 준다.
+- **안 된 시도**: 다음 session 이 같은 막다른 길을 다시 걷지 않게 한다.
+- **끝나는 기준을 먼저 적는다**: "정리할 필요가 있을 때" 는 사람마다 답이 다르다. 무엇이 되면 끝인지 적어 두면 저장할 때가 저절로 정해진다.
+- **항목에 번호를 붙인다**: 목차와 STATE 가 `saved/<파일> 3` 처럼 가리킨다.
+- **매번 묻지 않는다**: 쪽지와 저장은 `memory/` 만 고치고 원문이 남는다. 저장할 때마다 승인을 기다리면 기다림을 줄인 뜻이 없다. 그래서 scaffold 를 놓을 때 한 번 승인받고 CLAUDE.md 에 적어 둔다. "바꾸기 전에 승인" 같은 전역 규칙 (§17) 이 있으면 그 예외다.
+- **갈 곳이 없는 항목도 적어 둔다**: 새 프로젝트에는 stale 이 붙을 문서가 없다. `new DEC`·`new doc` 로 적어 두면 쌓였을 때 검사 스크립트가 알려 준다.
+- **일하면서 적는다**: session 이 갑자기 끊겨도 쪽지는 남는다. context 가 압축될 때도 그렇다 — Claude Code 는 대화를 요약으로 바꾸고 CLAUDE.md 는 파일에서 다시 읽는다 (Claude Code 문서). 그래서 압축 뒤에 쪽지를 다시 읽으라는 규칙을 CLAUDE.md 에 두었다. 덜 끝난 채 닫을 때도 저장하지 않고 쪽지만 지금 상태로 고친다.
 
 ## 9. Recording Rules
 
@@ -188,16 +205,19 @@ checkpoint: <무슨 일 — 한 줄>
 
 - 남길 것: 나중에 "왜 이렇게 했지?" 가 나올 결정 — 아키텍처, 인터페이스, 핵심 파라미터, tool 선택, 접근 방식 변경.
 - 뒤집히면 새 DEC 를 쓰고 옛 DEC 의 Status 를 `superseded by DEC-NNN` 으로 바꾼다. 옛 DEC 는 지우지 않는다 — 왜 바뀌었는지의 근거다.
-- **Addendum**: 결정은 그대로이고 실측·확인·세부가 더해지면 새 DEC 대신 끝에 `## Addendum YYYY-MM-DD — 요지` 를 더한다. 원본 DEC 12 개 중 7 개에 Addendum 이 붙었다 (실측이 결정을 확인하거나 값을 조정한 경우). 새 DEC 를 만들면 결정이 둘로 나뉘어 어느 쪽이 현재인지 헷갈린다.
+- **세부는 합친다** (v2): 결정은 그대로이고 실측·확인·세부가 더해지면 새 DEC 를 만들지 않는다. 새 DEC 를 만들면 결정이 둘로 나뉘어 어느 쪽이 현재인지 헷갈린다. 새 내용은 쪽지로 보관했다가 deep save 때 해당 절에 합치고, 뒤집힌 값은 `## Change History` 에 한 줄로 남긴다. v1 은 끝에 `## Addendum` 을 더하게 했다. 석 달 뒤 가장 큰 DEC 넷은 80–94 % 가 Addendum 이었고, 본문의 옛 값이 표시 없이 남아 있었다.
 - 이유가 없으면 지어내지 않는다 (§8).
 - **운영 규칙은 DEC 로 남기지 않는다**: 원본에서 사용자가 memory 시스템과 migration 정책을 DEC 로 남기지 않기로 했다. 운영 규칙의 정본은 CLAUDE.md 와 `migration/README.md` 다.
 
 ## 11. Knowledge Documents
 
-`memory/knowledge/<topic>.md`, 기준과 목록은 `memory/knowledge/README.md`.
+`memory/knowledge/<topic>.md`, 기준은 `memory/knowledge/README.md`, 목록은 `memory/INDEX.md`.
 
 - 머리에 `Last verified`, `Status` (verified | unverified | outdated), `Source`.
-- 한 파일 한 주제. 같은 주제가 있으면 새로 만들지 않고 갱신한다. 새로 만들면 README 의 Index 에 한 줄을 더한다 — Index 가 문서를 찾는 입구다.
+- 한 파일 한 주제. 같은 주제가 있으면 새로 만들지 않고 갱신한다. 새로 만들면 `memory/INDEX.md` 에 한 줄을 더한다 — INDEX 가 문서를 찾는 입구다.
+- **목차에는 "언제 읽나" 만 쓴다** (v2): v1 의 Index 는 주제를 적는 칸이었고, 내용 요약과 측정값이 쌓여 한 줄이 2,000 자 가까이 된 프로젝트가 있었다. 목차가 문서의 사본이 되면 따로 늙고, 목차를 읽는 데도 토큰이 든다. 한 프로젝트를 v2 로 올려 보니 옛 Index 는 문서 24 개에 약 9,900 자였고, 새 INDEX 는 파일 이름을 끝까지 쓰고도 58 개에 약 6,000 자였다.
+- **나누는 기준은 크기가 아니라 따로 읽히는가다** (v2): 큰 문서 52 개 가운데 45 개는 있던 제목 단위로 나눌 수 있었고, 나머지 7 개는 대부분 긴 목록이나 표였다. 이런 것은 나누지 않고 필요한 줄만 검색해서 읽는다. agent 가 늘 문서를 통째로 읽는 것도 아니다 — 큰 문서를 읽은 493 번 가운데 45 % 는 일부만 읽었다. 그래서 문서 맨 위에 결론과 절 목록을 둔다.
+- **벡터 검색은 아직 쓰지 않는다**: 문제는 문서를 못 찾는 것이 아니라 찾은 문서가 너무 큰 것이었다. 비슷한 글을 찾아 줄 뿐 어느 쪽이 최신 결정인지 모르고, 색인이라는 사본이 하나 더 생긴다. 문서가 수백 개가 되어 목차로 찾기 어려워지면 다시 본다.
 - **주제별 규칙과 함정은 그 주제 문서에** 둔다. STATE·HANDOFF 에 두지 않는다 — 원본 STATE 가 커진 이유 중 하나였다.
 - 팁: 헷갈리기 쉬운 용어가 있는 프로젝트라면 `knowledge/terminology.md` 를 정본으로 두고 CLAUDE.md "Document Language" 에서 가리킨다. 원본에서는 비슷한 이름의 PCB 가 여럿이라 기록마다 용어가 섞였고, 사용자가 용어를 바로잡은 뒤 이 방식으로 고정했다.
 
@@ -254,6 +274,8 @@ memory 문서와 규칙 문서의 본문은 정한 언어 (기본 한국어) 로
 
 HANDOFF "Git" 의 두 줄 — `이 파일을 쓸 때의 HEAD`, `커밋 대기` — 가 그 기록 자리다. HANDOFF 를 담은 커밋은 그 HEAD 다음에 생기므로 "마지막 커밋" 이 아니라 "쓸 때의 HEAD" 로 적는다. 커밋하기 직전에 `커밋 대기` 를 "없음" 으로 고치면 다음 session 의 git 대조가 어긋나지 않는다.
 
+쪽지 (`buffer/`) 와 `saved/`·`archive/` 도 git 에 넣는다. 다른 session 의 쪽지는 그 session 이 커밋한다 — 파일을 지정해서 커밋하므로 섞이지 않는다.
+
 ## 15. Safety Rules Grow with the Work
 
 템플릿의 "Safety Rules" 에는 커밋 규칙 하나만 있다. 나머지는 사용자와 정할 때마다 한 줄씩 더한다.
@@ -269,7 +291,7 @@ HANDOFF "Git" 의 두 줄 — `이 파일을 쓸 때의 HEAD`, `커밋 대기` �
 
 - 적용할 때 이 표식으로 경우를 가린다: 없으면 A (새) 또는 B (작업 있음), 있으면 C (갱신).
 - **C 는 migration 으로 보내지 않는다.** 이미 이 구조이므로 템플릿이 바뀐 곳만 diff 로 보이고, 승인한 것만 고친다. 프로젝트 고유 내용 (안전 규칙, 폴더 행, STATE·HANDOFF 의 값, DEC·knowledge, STATUS 의 entry) 은 건드리지 않는다.
-- **판 관리**: `VERSION` 이 현재 판, `CHANGELOG.md` 가 판마다 바뀐 문장 (파일, 절, old, new, 이유) 이다. 프로젝트 파일은 채워지고 고쳐지므로 템플릿과 통째로 diff 하면 프로젝트 내용까지 차이로 나온다 — 바뀐 문장만 적어 두면 그 문장만 찾아 바꿀 수 있다. git 태그 (`vN`) 는 보조다.
+- **판 관리**: `VERSION` 이 현재 판, `CHANGELOG.md` 가 판마다 바뀐 문장 (파일, 절, old, new, 이유) 이다. 프로젝트 파일은 채워지고 고쳐지므로 템플릿과 통째로 diff 하면 프로젝트 내용까지 차이로 나온다 — 바뀐 문장만 적어 두면 그 문장만 찾아 바꿀 수 있다. 거의 다 바뀐 파일은 `replace-file` 로 적고, 프로젝트가 고친 곳은 git 태그 (`vN`) 의 옛 템플릿과 견주어 찾는다. 목록이 맞는지는 이전 판 템플릿에 모두 적용해 새 판과 같아지는지로 확인한다.
 - **C0**: 표식은 없는데 같은 구조인 폴더 (이 skill 이전에 손으로 만든 원본 프로젝트 같은 경우) 는 사용자에게 물어 C 로 다룬다 — 규칙 부분을 절마다 비교해 고르고, 끝나면 표식을 더한다.
 
 ## 17. User Preferences
@@ -306,9 +328,39 @@ mkdir -p ~/.claude && cat ~/.claude/skills/project-memory-scaffold/snippets/glob
 |---|---|
 | 상한 | CLAUDE.md 머리 줄과 "Memory" 표, `memory/STATE.yaml` 첫 줄, `memory/HANDOFF.md` 첫 인용 줄, `scripts/check_memory_size.py` 의 `CAPS` |
 | 토큰 비율 | `scripts/check_memory_size.py` 의 `TOKENS_PER_CHAR` (보고된 토큰 수 ÷ 글자 수) |
-| Python 명령 | CLAUDE.md "Checkpoints", curator "Do Not"·"Size Caps and One Place per Fact", STATE·HANDOFF 첫 줄, 스크립트의 docstring 과 `RUN_CMD` |
-| 결과 문서 경로 | CLAUDE.md "Memory", curator "Procedure"·"Size Caps and One Place per Fact", STATE·HANDOFF 머리, `docs/README.md` |
-| 정본 추가 (예: 산출물 목록) | curator "Size Caps and One Place per Fact" 의 정본 목록 |
+| Python 명령 | CLAUDE.md "Saves", curator "Writing to Shared Memory"·"Fast Save", STATE·HANDOFF 첫 줄, 두 스크립트의 docstring 과 `RUN_CMD` |
+| 결과 문서 경로 | CLAUDE.md "Memory", curator "One Place per Fact", STATE·HANDOFF 머리, `docs/README.md` |
+| deep save 하는 때, 큰 문서 알람 | `scripts/check_memory_size.py` 의 `NOTES_PER_DOC`, `OVER_RATIO`, `DOC_CHARS` |
+| 저장을 기다리는 시간 | `scripts/memory_lock.py` 의 `WAIT_S`, `ABANDONED_S` |
+| 정본 추가 (예: 산출물 목록) | curator "One Place per Fact" 의 정본 목록 |
 | STATE key | 지금 상태를 담는 key 는 더해도 된다 (예: `environment` — 장비·서버·배포를 마지막으로 확인한 상태). 원본에는 PCB·장비의 마지막 상태를 담는 key 가 있었다. 이력은 두지 않는다 |
 | scratch 폴더 이름 | `.gitignore`, CLAUDE.md "Folders", `work/README.md`, curator "Do Not" |
 | 폴더별 규칙 | CLAUDE.md "Folders" 의 그 폴더 행 |
+
+## 19. Several Sessions at Once
+
+v2 를 만든 까닭이다. 한 프로젝트에서 발표 자료를 만들면서 다른 일을 함께 돌리고 싶은데, v1 은 한 번에 agent 하나를 전제로 했다. 새 폴더를 파서 scaffold 를 또 놓으면 꼬이지는 않지만, 파일을 새로 다 깔아야 하고 기억이 둘로 쪼개진다.
+
+무엇이 꼬이나 — 임시 저장소에서 두 갈래로 나눠 v1 방식으로 저장한 뒤 합쳤다.
+
+- STATE, HANDOFF, knowledge 목록이 충돌했다. 두 갈래가 같은 줄을 고쳤기 때문이다.
+- DEC-004 가 두 개 생겼다. 둘 다 "마지막 번호는 003" 을 읽고 다음 번호를 썼다. 파일 이름이 달라 git 은 알려 주지 않았고, v1 의 검사도 OK 를 냈다.
+- 한쪽을 골라 충돌을 풀면 다른 쪽의 할 일과 상태가 사라졌다.
+
+어떻게 막나:
+
+| 막는 것 | 방법 |
+|---|---|
+| 같은 파일에 동시에 쓰기 | session 은 자기 쪽지에만 쓴다. 공용 기억에는 curator 만, `memory_lock.py` 로 한 번에 하나씩 |
+| 번호가 겹치기 | DEC 번호는 deep save 때 붙인다. 겹치면 검사가 `FAIL` 을 낸다 |
+| 두 session 이 같은 작업 파일을 고치기 | 쪽지의 "고치는 파일" 을 먼저 적고, 시작할 때 다른 쪽지를 본다 |
+| 옛 내용으로 일하기 | `stale` 문서는 쪽지와 함께 읽는다. 다른 session 의 결과가 필요하면 그 쪽지와 INDEX 를 다시 읽는다 |
+| 반대되는 결정 | curator 가 고르지 않고 보고한다 |
+
+잠금은 쓰는 동안에만 건다. 읽고 생각하는 데 몇 분이 걸리므로 그동안 잠그면 다른 저장이 모두 기다린다. 대신 잠근 뒤에 파일이 그사이 바뀌었는지 보고, 바뀔 줄만 고친다. deep save 의 새 본문은 `memory/.draft-…` 에 미리 써 두었다가 잠근 뒤에 옮긴다.
+
+할 수 없는 것:
+
+- worktree 로 폴더를 나누면 잠금이 서로 보이지 않는다. 쪽지와 `saved/` 는 파일이 저마다 달라 합칠 때 부딪치지 않지만, INDEX·STATE·HANDOFF 는 부딪칠 수 있다. 갈래에서는 쪽지만 쓰고, 합친 뒤 본 폴더에서 저장한다.
+- 바깥 기기나 프로그램 하나를 두 session 이 함께 쓰는 문제는 풀어 주지 않는다. 그런 일은 한 session 에만 맡긴다.
+- Codex 같은 다른 도구는 CLAUDE.md 와 curator 를 저절로 읽지 않는다. 쪽지와 공용 기억은 평범한 글 파일이라 함께 쓸 수 있지만, 그 도구가 규칙을 읽게 하는 방법은 이 판에 없다.
